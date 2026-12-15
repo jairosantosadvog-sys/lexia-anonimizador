@@ -656,6 +656,14 @@ len1=val.length;len1>k;k++)item=val[k],childNode={},childNode[key]=item,lastChil
       push(s, s + cut.length, 'title');
     }
 
+    // 1b) apelido/vulgo, inclusive em minúsculas ("conhecido como zé do bar")
+    const NICK_RE = /\b(?:conhecid[oa]\s+(?:como|por)|apelid[oa]\s+(?:de|como)|vulgo|alcunha\s+(?:de|como))\s+["“']?([A-Za-zÀ-ú][A-Za-zÀ-ú'\-]*(?:\s+(?:d[aeo]s?|e)\s+[A-Za-zÀ-ú][A-Za-zÀ-ú'\-]*|\s+[A-Za-zÀ-ú][A-Za-zÀ-ú'\-]*){0,4})/gi;
+    while ((m = NICK_RE.exec(text))) {
+      let seq = m[1].replace(/\s+(?:mora|reside|foi|era|é|estava|trabalha|compareceu)$/i, '');
+      const s0 = m.index + m[0].length - m[1].length;
+      if (seq && !isStopWord(wordsOf(seq)[0])) push(s0, s0 + seq.length, 'nickname');
+    }
+
     // 2) sequências de 2+ palavras capitalizadas
     SEQ_RE.lastIndex = 0;
     while ((m = SEQ_RE.exec(text))) {
@@ -775,6 +783,16 @@ len1=val.length;len1>k;k++)item=val[k],childNode={},childNode[key]=item,lastChil
       let i = 0; while (i < ws.length - 1 && (isStopWord(ws[i]) || PARTICLES.has(ws[i].toLowerCase()))) i++;
       if (i > 0) { const cut = ws.slice(0, i).join(' ') + ' '; const idx = v.indexOf(ws[i]); v = v.slice(idx); s += idx; }
       if (v.length > 4) add('EMPRESA', s, s + v.length);
+    }
+
+    // empresa escrita toda em minúsculas, com sufixo societário inequívoco
+    const COMPANY_LOWER_RE = /(?<![A-Za-zÀ-ú0-9])((?:[a-zà-ú0-9][a-zà-ú0-9&.'\-]*(?:\s+(?:d[aeo]s?|e|&)\s+|\s+)){0,5}[a-zà-ú0-9][a-zà-ú0-9&.'\-]*)\s*,?\s+(?:ltda\.?|eireli|epp|mei|s\.a\.)(?![A-Za-zÀ-ú])/g;
+    while ((m = COMPANY_LOWER_RE.exec(text))) {
+      let v = m[0], s0 = m.index;
+      const ws = wordsOf(v);
+      let i = 0; while (i < ws.length - 1 && (isStopWord(ws[i]) || PARTICLES.has(ws[i].toLowerCase()) || /^(empresa|firma|companhia)$/i.test(ws[i]))) i++;
+      if (i > 0) { const idx = v.indexOf(ws[i]); v = v.slice(idx); s0 += idx; }
+      if (v.length > 4) add('EMPRESA', s0, s0 + v.length);
     }
 
     for (const c of detectCities(text)) add('CIDADE', c.start, c.end);
