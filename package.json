@@ -1,0 +1,25 @@
+{
+  "name": "lexia-anonimizador",
+  "version": "1.4.0",
+  "description": "LexIA Anonimizador - anonimizador jurídico que roda no seu computador",
+  "main": "main.js",
+  "author": "Dr. Jairo Santos",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node tests.js",
+    "build": "node build.js",
+    "dist:win": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "br.adv.drjairosantos.lexia",
+    "productName": "LexIA-Anonimizador",
+    "files": ["index.html", "ocr/**", "main.js", "package.json"],
+    "win": { "target": "portable" },
+    "portable": { "artifactName": "LexIA-Anonimizador.exe" }
+  }
+}
