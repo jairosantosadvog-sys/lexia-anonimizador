@@ -66,6 +66,34 @@ function initPdf(){
   pdfWorkerURL = URL.createObjectURL(new Blob([window.__PDF_WORKER__], { type: 'text/javascript' }));
   pdfjsLib.GlobalWorkerOptions.workerPort = new Worker(pdfWorkerURL);
 }
+let ocrWorker = null;
+async function getOcrWorker(){
+  if (ocrWorker) return ocrWorker;
+  if (!window.Tesseract) {
+    await new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = 'ocr/tesseract.min.js'; sc.onload = resolve; sc.onerror = reject;
+      document.head.append(sc);
+    });
+  }
+  ocrWorker = await Tesseract.createWorker('por', 1, {
+    workerPath: 'ocr/worker.min.js',
+    corePath: 'ocr/tesseract-core-lstm.wasm.js',
+    langPath: 'ocr',
+    gzip: true,
+    cacheMethod: 'none'
+  });
+  return ocrWorker;
+}
+async function ocrPage(page){
+  const viewport = page.getViewport({ scale: 2 });
+  const canvas = document.createElement('canvas');
+  canvas.width = viewport.width; canvas.height = viewport.height;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  const worker = await getOcrWorker();
+  const { data } = await worker.recognize(canvas);
+  return (data.text || '').trim();
+}
 async function readPdf(buf){
   initPdf();
   const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, disableFontFace: true }).promise;
@@ -82,7 +110,10 @@ async function readPdf(buf){
       if (it.hasEOL) { pageText += line.replace(/[ \t]+$/,'') + '\n'; line = ''; lastY = null; lastEnd = null; }
     }
     pageText += line;
-    if (pageText.replace(/\s/g,'').length < 15) empty++;
+    if (pageText.replace(/\s/g,'').length < 15) {
+      try { const ocrText = await ocrPage(page); if (ocrText) pageText = ocrText; else empty++; }
+      catch(e) { empty++; }
+    }
     out += pageText.replace(/\n{3,}/g,'\n\n') + '\n\n';
     page.cleanup();
   }
@@ -116,7 +147,7 @@ async function addFiles(list){
     try {
       const r = await readFile(f);
       let warn = '';
-      if (r.emptyPages && r.emptyPages >= Math.max(1, Math.round((r.pages||1) * 0.5))) warn = 'Parece digitalizado (sem texto selecionável): passe por um OCR antes.';
+      if (r.emptyPages && r.emptyPages >= Math.max(1, Math.round((r.pages||1) * 0.5))) warn = 'Parece digitalizado e o OCR local não conseguiu ler: confira a qualidade da digitalização.';
       else if (r.emptyPages) warn = r.emptyPages + ' página(s) sem texto (possível digitalização).';
       if (!r.text || r.text.replace(/\s/g,'').length < 5) warn = warn || 'Nenhum texto encontrado neste arquivo.';
       state.files.push({ name: f.name, text: r.text || '', pages: r.pages, warn });

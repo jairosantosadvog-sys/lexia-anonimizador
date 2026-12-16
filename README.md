@@ -19,7 +19,7 @@ Nunca envie a chave de restauração à IA nem a compartilhe: ela liga cada marc
 
 ## Limites
 
-- PDF digitalizado (imagem) precisa de OCR antes.
+- PDF digitalizado passa por OCR local em português, no próprio navegador; a leitura pode demorar e depende da qualidade da digitalização.
 - Word antigo (.doc) deve ser salvo como .docx; PDF com senha precisa ter a senha removida.
 - Nenhum programa garante 100%: confira todos os dados antes de enviar o texto à IA e antes de usar o texto restaurado. A conferência e o uso do resultado são de responsabilidade exclusiva do advogado.
 
@@ -29,6 +29,6 @@ Nunca envie a chave de restauração à IA nem a compartilhe: ela liga cada marc
 - `app.js` — interface.
 - `tests.js` — testes do motor com dados fictícios: `node tests.js`.
 - `build.js` — monta o `index.html` final de arquivo único a partir das fontes: `node build.js`.
-- `index.html` — distribuição em arquivo único (bibliotecas embutidas).
+- `index.html` — página principal; `ocr/` — arquivos locais do OCR em português, carregados só quando um PDF digitalizado é aberto.
 
 Autor: Dr. Jairo Santos · OAB/BA 78.559 · Ubatã e região · atendimento online.
