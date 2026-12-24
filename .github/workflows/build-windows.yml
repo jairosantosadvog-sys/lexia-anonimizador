@@ -20,14 +20,14 @@ jobs:
       - name: Publicar release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.5.0
-          name: LexIA Anonimizador v1.5.0 para Windows
+          tag_name: v1.6.0
+          name: LexIA Anonimizador v1.6.0 para Windows
           body: |
             Programa que anonimiza documentos jurídicos no seu computador, antes de usar uma IA. Nada é enviado para a internet.
 
-            Novidades: diagnóstico de PDF digitalizado sem texto, aviso antes do OCR, progresso página por página, cancelamento da leitura, orientação para OCR local ou NAPS2 e correção para o OCR local carregar no executável.
+            Novidades: escudo contra vazamento com segunda varredura após anonimizar, painel de possíveis vazamentos com Ocultar/Manter, detecção de e-mail, CPF, CEP, processo, ID do PJe, OAB e identificadores deformados por OCR, além do diagnóstico de PDF digitalizado e OCR local da v1.5.0.
 
-            Como usar: baixe LexIA-Anonimizador.exe, dê duplo clique. Se o Windows mostrar "O Windows protegeu o computador", clique em Mais informações > Executar assim mesmo.
+            Como usar: baixe LexIA-Anonimizador.exe, dê duplo clique. Se o Windows mostrar "O Windows protegeu o computador", clique em "Mais informações" e depois em "Executar assim mesmo".
 
-            Nenhuma ferramenta automática garante 100% de acerto. A conferência do resultado e o sigilo profissional são de responsabilidade do usuário.
+            Nenhuma ferramenta automática garante 100% de acerto. A conferência do resultado e o sigilo profissional continuam sendo responsabilidade do usuário.
           files: dist/LexIA-Anonimizador.exe
