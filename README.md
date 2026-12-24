@@ -13,7 +13,7 @@ Nunca envie a chave de restauração à IA nem a compartilhe: ela liga cada marc
 ## Como usar
 
 1. **Anonimizar:** arraste PDF, Word (.docx), RTF ou TXT (vários arquivos do mesmo caso podem ir juntos) ou cole um texto. Marque o que deve ser ocultado e clique em ANONIMIZAR.
-2. **Revise:** se algo escapou, selecione o trecho e clique em "Ocultar seleção"; se algo foi ocultado sem necessidade, clique no marcador e em "Não ocultar este marcador".
+2. **Revise:** o escudo contra vazamento faz uma segunda varredura e sinaliza possíveis vazamentos deformados por OCR (e-mail com `@` trocado, CPF/CEP/processo com separador errado, nome conhecido em outra forma, cabeçalho/rodapé repetido), com botões Ocultar/Manter e aviso ao copiar/baixar sem revisar. Se algo escapou, selecione o trecho e clique em "Ocultar seleção"; se algo foi ocultado sem necessidade, clique no marcador e em "Não ocultar este marcador".
 3. **Copie** o texto anonimizado, cole na IA e peça para manter os marcadores entre colchetes.
 4. **Restaurar:** cole a resposta da IA, confira a chave e clique em RESTAURAR. Os dados reais voltam destacados; marcadores alterados pela IA são sinalizados.
 
@@ -23,6 +23,7 @@ Nunca envie a chave de restauração à IA nem a compartilhe: ela liga cada marc
 
 ## Histórico
 
+- **1.6.0 (23/12/2026):** escudo contra vazamento — segunda varredura após anonimizar, painel de possíveis vazamentos com Ocultar/Manter e trava de saída ao copiar/baixar sem revisar.
 - **1.5.0 (23/12/2026):** diagnóstico de PDF digitalizado sem texto, aviso antes do OCR, progresso por página, cancelamento da leitura e orientação para OCR local ou NAPS2.
 - **1.4.1:** OCR local em português para PDF digitalizado.
 - Word antigo (.doc) deve ser salvo como .docx; PDF com senha precisa ter a senha removida.

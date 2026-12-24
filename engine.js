@@ -718,8 +718,110 @@
         r.count++; resMap.set(c.k, r);
       }
     });
+
+    // escudo contra vazamento: segunda varredura no texto já anonimizado,
+    // esperando deformações típicas de OCR (separador trocado, @ virando &/O/Q,
+    // nome conhecido em minúsculas ou com uma letra trocada, rodapé repetido)
+    const leaks = (() => {
+      const visible = docs.map(d => d.segments.map(s => s.t).join('')).join('\n\n');
+      const lineCount = new Map();
+      visible.split(/\n/).forEach(l => { const k = normKey(l); if (k.length >= 12) lineCount.set(k, (lineCount.get(k) || 0) + 1); });
+      const repeatedAt = idx => {
+        const ini = visible.lastIndexOf('\n', idx - 1) + 1;
+        let fim = visible.indexOf('\n', idx); if (fim < 0) fim = visible.length;
+        return (lineCount.get(normKey(visible.slice(ini, fim))) || 0) >= 2;
+      };
+      const byKey = new Map();
+      const add = (cat, value, idx, reason) => {
+        const v = String(value).trim().replace(/\s+/g, ' ');
+        if (v.length < 3 || neverSet.has(nk2(v))) return;
+        const key = cat + '|' + normKey(v);
+        const cur = byKey.get(key) || { cat, label: (CATS[cat] && CATS[cat].label) || cat, value: v, count: 0,
+          reason, sample: visible.slice(Math.max(0, idx - 35), idx + v.length + 35).replace(/\s+/g, ' ') };
+        cur.count++;
+        if (repeatedAt(idx) && !/repetid/.test(cur.reason)) cur.reason += ' em linha repetida (cabeçalho/rodapé)';
+        byKey.set(key, cur);
+      };
+      const scan = (cat, re, reason, ok) => {
+        let m; re.lastIndex = 0;
+        while ((m = re.exec(visible))) {
+          if (ok && !ok(m[0], m.index)) continue;
+          add(cat, m[0], m.index, reason);
+          if (m.index === re.lastIndex) re.lastIndex++;
+        }
+      };
+      const ctx = (idx, re, span) => re.test(visible.slice(Math.max(0, idx - (span || 45)), idx + (span || 45)));
+      const ocrDigits = s => s.replace(/[OQ]/gi, '0').replace(/[Il|]/g, '1').replace(/S/gi, '5').replace(/B/gi, '8').replace(/\D/g, '');
+      if (groupOn(st, 'EMAIL')) {
+        scan('EMAIL', /\b[A-Za-z0-9._%+\-]{2,}\s*(?:@|&|\(a\))\s*[A-Za-z0-9.\-]+\s*\.\s*(?:com\.br|adv\.br|com|net|org|br)\b/gi, 'e-mail ainda visível ou deformado por OCR');
+        scan('EMAIL', /\b[A-Za-z0-9._%+\-]{2,}\s*(?:O|Q)\s*(?:gmail|hotmail|outlook|yahoo)\s*[.\s]?\s*com(?:\.br)?\b/gi, 'e-mail com @ lido como letra pelo OCR');
+        scan('EMAIL', /\b[A-Za-z0-9._%+\-]{2,}\s+(?:gmail|hotmail|outlook|yahoo)\s*\.\s*com(?:\.br)?\b/gi, 'e-mail sem @ visível');
+      }
+      if (groupOn(st, 'CPF')) scan('CPF', /(?<![\w])[0-9OIlSB]{3}\s*[.:;\-]\s*[0-9OIlSB]{3}\s*[.:;\-]\s*[0-9OIlSB]{3}\s*[-:;]\s*[0-9OIlSB]{2}(?![\w])/g,
+        'CPF ainda visível ou deformado por OCR', (v, i) => validCPF(ocrDigits(v)) || ctx(i, /\bCPF\b/i));
+      if (groupOn(st, 'CNPJ')) scan('CNPJ', /(?<![\w])[0-9OIlSB]{2}\s*[.:;\-]\s*[0-9OIlSB]{3}\s*[.:;\-]\s*[0-9OIlSB]{3}\s*[\/:;]\s*[0-9OIlSB]{4}\s*[-:;]\s*[0-9OIlSB]{2}(?![\w])/g,
+        'CNPJ ainda visível ou deformado por OCR', (v, i) => validCNPJ(ocrDigits(v)) || ctx(i, /\bCNPJ\b/i));
+      if (groupOn(st, 'CEP')) {
+        scan('CEP', /\bCEP\b\s*[:#]?\s*[0-9OIlSB]{2}\s*[.:;\-]?\s*[0-9OIlSB]{3}\s*[-:;]?\s*[0-9OIlSB]{2,3}\b/gi, 'CEP ainda visível ou deformado por OCR');
+        scan('CEP', /(?<![\w])\d{2}\.\d{3}-\d{2}(?!\d)/g, 'CEP parcial (dígito faltando, típico de rodapé)', (v, i) => repeatedAt(i) || ctx(i, /\bCEP\b/i, 60));
+        scan('CEP', /(?<![\w])\d{2}[.:;]\d{3}[-:;]\d{3}(?!\d)/g, 'CEP com separador deformado por OCR', (v, i) => repeatedAt(i) || ctx(i, /\bCEP\b/i, 60));
+      }
+      if (groupOn(st, 'PROCESSO')) {
+        scan('PROCESSO', /(?<![\w])\d{7}[\-:;*>\s]{1,5}\d{2}\s*[.:;]\s*\d{4}\s*[.:;]\s*\d\s*[.:;]\s*\d{2}\s*[.:;]\s*\d{4}(?!\d)/g, 'número de processo ainda visível, quebrado em linhas ou deformado por OCR');
+        scan('PROCESSO', /\b(?:DAM|ocorrência|processo\s+administrativo|petição)\b[^0-9]{0,16}[0-9][0-9.\/-]{4,}[0-9]\b/gi, 'identificador administrativo ainda visível');
+        scan('PROCESSO', /\bn[ºo°.]+\s*\d{5,}\b/gi, 'identificador administrativo ainda visível',
+          (v, i) => ctx(i, /\b(?:guia|emitid[ao]|ocorrência|DAM)\b/i, 60));
+        scan('PROCESSO', /\bID\s*[:#]?\s*[0-9OIlSB]{8,12}\b/gi, 'ID do PJe ainda visível');
+      }
+      if (groupOn(st, 'BO')) scan('BO', /\b(?:BO|TCO|inquérito(?:\s+policial)?)\b[^0-9]{0,18}[0-9OIlSB]{4,}\s*[\/-]\s*[0-9OIlSB]{4}\b/gi, 'BO/TCO/inquérito ainda visível');
+      if (groupOn(st, 'OAB')) scan('OAB', /\b(?:OAB|OhB|OAHB)\b\s*[\/\-–]?\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)?\s*(?:n[ºo°.]+\s*)?\d{1,3}\s*[.:;]?\s*\d{3}\b/gi, 'OAB ainda visível ou deformada por OCR');
+      if (groupOn(st, 'TELEFONE')) {
+        scan('TELEFONE', /\(\s*\d{2}\s*\)\s*9?\s*\d{4}\s*[-:;]\s*\d{4}\b/g, 'telefone ainda visível ou deformado por OCR');
+        scan('TELEFONE', /\b(?:whats\s*app|telefone|contato|celular)\b[^0-9]{0,14}(?:\+?55\s*)?\(?\d{2}\)?\s*9?\s*\d{4}\s*[-:;]?\s*\d{4}\b/gi, 'telefone ainda visível');
+      }
+      if (groupOn(st, 'MATRICULA')) {
+        scan('MATRICULA', /\b(?:matrícula|inscrição\s+imobiliária)\b[^0-9]{0,18}\d[\d.:;\-]{7,}\d\b/gi, 'matrícula/inscrição ainda visível');
+        scan('MATRICULA', /(?<![\w])\d{2}(?:\.\d{2,4}){3,4}(?!\d)/g, 'inscrição imobiliária ainda visível');
+      }
+      if (groupOn(st, 'VALOR')) scan('VALOR', /(?<![\w])(?:\d{1,3}(?:\.\d{3})+|\d{3,}),\d{2}(?!\d)/g, 'valor em reais sem marcador',
+        (v, i) => ctx(i, /\b(?:valor|total|notas?|preço|R\$)\b/i, 160));
+      // nome/empresa já ocultado em um ponto, visível em outra forma
+      const edit1 = (a, b) => {
+        if (a === b) return true;
+        if (Math.abs(a.length - b.length) > 1) return false;
+        let i = 0, j = 0, diff = 0;
+        while (i < a.length && j < b.length) {
+          if (a[i] === b[j]) { i++; j++; continue; }
+          if (++diff > 1) return false;
+          if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+        }
+        return diff + (a.length - i) + (b.length - j) <= 1;
+      };
+      const toks = tokenize(visible);
+      const known = Object.values(byTag).filter(x => (x.cat === 'PESSOA' || x.cat === 'EMPRESA') && groupOn(st, x.cat));
+      for (const info of known) {
+        const core = wordsOf(info.value).filter(w => !PARTICLES_STRICT.has(w.toLowerCase()));
+        if (core.length < 2) continue;
+        const seqs = [core.map(normKey)];
+        if (core.length > 2) seqs.push([normKey(core[0]), normKey(core[core.length - 1])]);
+        const last = normKey(core[core.length - 1]);
+        if (info.cat === 'PESSOA' && last.length >= 5) seqs.push([last]);
+        for (const seq of seqs) {
+          for (let i = 0; i + seq.length <= toks.length; i++) {
+            let okSeq = true;
+            for (let n = 0; n < seq.length; n++) {
+              const tk = toks[i + n].k, want = seq[n];
+              if (!(tk === want || (want.length >= 5 && edit1(tk, want)))) { okSeq = false; break; }
+            }
+            if (okSeq) add(info.cat, visible.slice(toks[i].s, toks[i + seq.length - 1].e), toks[i].s,
+              'nome já ocultado em outro ponto, visível aqui em outra forma');
+          }
+        }
+      }
+      return Array.from(byKey.values()).sort((a, b) => b.count - a.count).slice(0, 120);
+    })();
     const residual = Array.from(resMap.values()).sort((a, b) => b.count - a.count).slice(0, 120);
-    return { docs, map, byTag, counts, residual };
+    return { docs, map, byTag, counts, residual, leaks };
   }
 
   function docToText(doc) { return doc.segments.map(s => s.t).join(''); }

@@ -31,5 +31,34 @@ if (!textoVolta.includes('joão pedro silva')) { falhas++; console.log('FALHOU: 
 else console.log('ok: restauração');
 if (!volta.unknown.length) { falhas++; console.log('FALHOU: marcador desconhecido não sinalizado'); }
 else console.log('ok: marcador desconhecido sinalizado');
+
+// escudo contra vazamento (v1.6): deformações típicas de OCR têm de ser sinalizadas
+function vazamentos(texto) {
+  const r = E.anonymize([{ name: 'teste.txt', text: texto }], {});
+  return r.leaks || [];
+}
+function sinaliza(texto, trecho, nome) {
+  const l = vazamentos(texto);
+  if (l.some(x => x.value.toLowerCase().includes(trecho.toLowerCase()))) console.log('ok:', nome);
+  else { falhas++; console.log('FALHOU:', nome, '=>', JSON.stringify(l)); }
+}
+sinaliza('Contato: joao.exemplo&gmail.com para retorno.', 'joao.exemplo&gmail.com', 'escudo: e-mail com &');
+sinaliza('Contato: joao.exemploOgmail.com para retorno.', 'joao.exemploOgmail.com', 'escudo: e-mail com O no lugar do @');
+sinaliza('O autor, CPF 529.982.247:25, compareceu.', '529.982.247:25', 'escudo: CPF com dois-pontos');
+sinaliza('Escritório | Rua Exemplo, Cidade, CEP: 45.560-00.\nTexto do meio.\nEscritório | Rua Exemplo, Cidade, CEP: 45.560-00.', '45.560-00', 'escudo: CEP parcial em rodapé repetido');
+sinaliza('Autos nº 0001203:93.2026.5.06.0001 em tramitação.', '0001203:93.2026.5.06.0001', 'escudo: processo com dois-pontos');
+sinaliza('Decisão (ID 583222261) juntada aos autos.', '583222261', 'escudo: ID do PJe');
+sinaliza('Assina o advogado, OhB/BA nº 78.559.', '78.559', 'escudo: OAB deformada');
+sinaliza('WhatsApp (73) 99999:1234 para contato.', '99999:1234', 'escudo: telefone com dois-pontos');
+sinaliza('A autora Maria Clara Souza ajuizou a ação. No índice consta sousa, maria clara.', 'sousa', 'escudo: sobrenome conhecido visível com uma letra trocada');
+
+sinaliza('Agravo nº 8009394* >\n11.2022.8.05.0000 em tramitação.', '8009394', 'escudo: processo quebrado em linhas');
+sinaliza('Guia DAM nº 571419 emitida e ocorrência nº 00674318/2026 registrada.', '571419', 'escudo: DAM visível');
+sinaliza('Inscrição 01.01.700.0911.001 do imóvel.', '01.01.700.0911.001', 'escudo: inscrição imobiliária visível');
+sinaliza('Notas de compra do material\nlinha da tabela deformada pelo OCR\n3400,00', '3400,00', 'escudo: valor sem R$ visível');
+const limpo = vazamentos('A parte autora pede a procedência do pedido, com base nos documentos juntados e na prova testemunhal produzida em audiência.');
+if (!limpo.length) console.log('ok: escudo sem falso alerta em texto limpo');
+else { falhas++; console.log('FALHOU: escudo com falso alerta =>', JSON.stringify(limpo)); }
+
 console.log(falhas ? `\n${falhas} teste(s) falharam` : '\nTodos os testes passaram');
 process.exit(falhas ? 1 : 0);

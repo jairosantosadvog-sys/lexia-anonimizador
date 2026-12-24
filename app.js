@@ -3,7 +3,7 @@
 const E = window.LexiaEngine;
 const $ = s => document.querySelector(s);
 const state = { files: [], manual: [], result: null, keyId: null, stamp: null, srcNames: [], currentKey: null,
-  restoredText: '', keys: [], keyLoaded: null, view: 'all', copied: false, folderKeys: [], selTag: null, ignored: new Set() };
+  restoredText: '', keys: [], keyLoaded: null, view: 'all', copied: false, folderKeys: [], selTag: null, ignored: new Set(), leakIgnored: new Set() };
 
 /* ---------- utilidades ---------- */
 const store = {
@@ -380,10 +380,29 @@ function render(r){
 }
 $('#docSel').onchange = e => { state.view = e.target.value === 'all' ? 'all' : +e.target.value; if (state.result) render(state.result); };
 function residualList(){ return state.result ? (state.result.residual || []).filter(x => !state.ignored.has(E.normKey(x.word))) : []; }
+function leakList(){ return state.result ? (state.result.leaks || []).filter(x => !state.leakIgnored.has(x.cat + '|' + E.normKey(x.value))) : []; }
 function renderResidual(r){
-  const box = $('#residual'); const list = residualList(); box.innerHTML = '';
-  if (!list.length) { box.className = 'resbox ok'; box.textContent = '✓ Nenhuma palavra com cara de nome ficou visível. Mesmo assim, leia o texto inteiro antes de enviar.'; return; }
+  const box = $('#residual'); const list = residualList(); const leaks = leakList(); box.innerHTML = '';
+  if (!list.length && !leaks.length) { box.className = 'resbox ok'; box.textContent = '✓ Escudo contra vazamento: nenhum possível vazamento encontrado e nenhuma palavra com cara de nome ficou visível. Mesmo assim, leia o texto inteiro antes de enviar.'; return; }
   box.className = 'resbox warn';
+  if (leaks.length) {
+    const lh = document.createElement('div');
+    lh.innerHTML = '<b>🛡 ' + leaks.length + ' possível(is) vazamento(s) encontrado(s) na segunda varredura.</b> Confira cada trecho: "Ocultar" esconde; "Manter" só se tiver certeza de que não é dado pessoal.';
+    box.append(lh);
+    const lwrap = document.createElement('div'); lwrap.className = 'chips';
+    leaks.forEach(x => {
+      const c = document.createElement('span'); c.className = 'chip'; c.title = x.reason + ' — …' + x.sample + '…';
+      const w = document.createElement('b'); w.textContent = x.label + ': ' + x.value;
+      const n = document.createElement('span'); n.textContent = ' ×' + x.count + ' (' + x.reason + ') ';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'lnk'; b.textContent = 'Ocultar'; b.setAttribute('aria-label', 'Ocultar ' + x.value);
+      b.onclick = () => { if (!state.manual.some(m => E.normKey(m) === E.normKey(x.value))) state.manual.push(x.value); run(); };
+      const keep = document.createElement('button'); keep.type = 'button'; keep.textContent = 'Manter'; keep.title = 'Não é dado pessoal: manter visível'; keep.setAttribute('aria-label', 'Manter ' + x.value);
+      keep.onclick = () => { state.leakIgnored.add(x.cat + '|' + E.normKey(x.value)); renderResidual(state.result); };
+      c.append(w, n, b, keep); lwrap.append(c);
+    });
+    box.append(lwrap);
+  }
+  if (!list.length) return;
   const h = document.createElement('div'); h.innerHTML = '<b>⚠ ' + list.length + ' palavra(s) com cara de nome ainda visível(is).</b> Confira: se for nome de pessoa, clique em "ocultar"; se não for, clique em ✕ para ignorar.'; box.append(h);
   const wrap = document.createElement('div'); wrap.className = 'chips';
   list.forEach(x => {
@@ -398,8 +417,12 @@ function renderResidual(r){
   box.append(wrap);
 }
 function confirmResidual(){
-  const l = residualList(); if (!l.length) return true;
-  return confirm('Ainda há ' + l.length + ' palavra(s) com cara de nome visível(is) (ex.: ' + l.slice(0, 4).map(x => x.word).join(', ') + '). Copiar/baixar mesmo assim?\n\nCancelar = voltar e revisar.');
+  const l = residualList(), leaks = leakList();
+  if (!l.length && !leaks.length) return true;
+  const parts = [];
+  if (leaks.length) parts.push(leaks.length + ' possível(is) vazamento(s) não revisado(s) (ex.: ' + leaks.slice(0, 4).map(x => x.value).join(', ') + ')');
+  if (l.length) parts.push(l.length + ' palavra(s) com cara de nome visível(is) (ex.: ' + l.slice(0, 4).map(x => x.word).join(', ') + ')');
+  return confirm('Ainda há ' + parts.join(' e ') + '. Copiar/baixar mesmo assim, assumindo o risco?\n\nCancelar = voltar e revisar.');
 }
 function fullText(view){
   const r = state.result; if (!r) return '';
@@ -464,7 +487,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#help').c
 
 $('#clearBtn').onclick = () => {
   if ((state.result || state.files.length || $('#pasted').value) && !confirm('Limpar documentos, texto e resultado desta tela? (As chaves salvas não são apagadas.)')) return;
-  state.files = []; state.manual = []; state.selTag = null; state.ignored = new Set(); $('#residual').classList.add('hidden'); state.result = null; state.keyId = null; state.stamp = null; state.view = 'all'; state.copied = false; state.srcNames = [];
+  state.files = []; state.manual = []; state.selTag = null; state.ignored = new Set(); state.leakIgnored = new Set(); $('#residual').classList.add('hidden'); state.result = null; state.keyId = null; state.stamp = null; state.view = 'all'; state.copied = false; state.srcNames = [];
   $('#pasted').value = ''; renderFiles(); updateGo(); $('#readMsg').innerHTML = ''; $('#docSel').classList.add('hidden');
   out.innerHTML = '<span class="ph">O texto anonimizado aparece aqui, com tudo o que foi ocultado destacado em amarelo.</span>';
   $('#summary').innerHTML = ''; $('#manualChips').innerHTML = ''; $('#keybox').classList.add('hidden'); $('#folderMsg').textContent = '';
