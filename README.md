@@ -19,7 +19,12 @@ Nunca envie a chave de restauração à IA nem a compartilhe: ela liga cada marc
 
 ## Limites
 
-- PDF digitalizado passa por OCR local em português, no próprio navegador; a leitura pode demorar e depende da qualidade da digitalização.
+- PDF digitalizado é detectado antes da espera longa. O LexIA avisa, mostra o progresso página por página, permite cancelar e oferece OCR local em português no próprio computador ou o caminho gratuito pelo NAPS2, salvando uma cópia pesquisável. Não envie documento de cliente para site de OCR online. OCR pode trocar letras: confira nomes, CPF, números e datas.
+
+## Histórico
+
+- **1.5.0 (23/12/2026):** diagnóstico de PDF digitalizado sem texto, aviso antes do OCR, progresso por página, cancelamento da leitura e orientação para OCR local ou NAPS2.
+- **1.4.1:** OCR local em português para PDF digitalizado.
 - Word antigo (.doc) deve ser salvo como .docx; PDF com senha precisa ter a senha removida.
 - Nenhum programa garante 100%: confira todos os dados antes de enviar o texto à IA e antes de usar o texto restaurado. A conferência e o uso do resultado são de responsabilidade exclusiva do advogado.
 

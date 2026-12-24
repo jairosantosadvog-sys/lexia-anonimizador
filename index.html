@@ -1200,6 +1200,7 @@ function initPdf(){
 let ocrWorker = null;
 async function getOcrWorker(){
   if (ocrWorker) return ocrWorker;
+  try {
   if (!window.Tesseract) {
     await new Promise((resolve, reject) => {
       const sc = document.createElement('script');
@@ -1215,6 +1216,12 @@ async function getOcrWorker(){
     cacheMethod: 'none'
   });
   return ocrWorker;
+  } catch(e) {
+    ocrWorker = null;
+    const err = new Error('o motor de OCR local não carregou neste modo de abertura' + (location.protocol === 'file:' ? ' (arquivo aberto direto da pasta)' : '') + '. Use a versão web ou o executável do LexIA, ou faça OCR no NAPS2 e arraste a cópia pesquisável. Detalhe técnico: ' + String(e && e.message ? e.message : e).slice(0, 180));
+    err.name = 'LexiaOcrLoad';
+    throw err;
+  }
 }
 async function ocrPage(page){
   const viewport = page.getViewport({ scale: 2 });
@@ -1225,40 +1232,79 @@ async function ocrPage(page){
   const { data } = await worker.recognize(canvas);
   return (data.text || '').trim();
 }
-async function readPdf(buf){
+function pageTextFrom(tc){
+  let line = '', lastY = null, lastEnd = null, pageText = '';
+  for (const it of tc.items) {
+    if (!('str' in it)) continue;
+    const y = it.transform[5], x = it.transform[4], h = Math.abs(it.transform[3]) || 10;
+    if (lastY !== null && Math.abs(y - lastY) > h * 0.5) { pageText += line.replace(/[ \t]+$/,'') + '\n'; line = ''; lastEnd = null; }
+    else if (lastEnd !== null && x - lastEnd > h * 0.15 && !/^\s/.test(it.str) && !/\s$/.test(line)) line += ' ';
+    line += it.str; lastY = y; lastEnd = x + (it.width || 0);
+    if (it.hasEOL) { pageText += line.replace(/[ \t]+$/,'') + '\n'; line = ''; lastY = null; lastEnd = null; }
+  }
+  return pageText + line;
+}
+const cancelledError = () => { const e = new Error('Leitura cancelada.'); e.name = 'LexiaCancelled'; return e; };
+async function readPdf(buf, hooks){
+  hooks = hooks || {};
+  const progress = hooks.onProgress || (() => {});
+  const checkCancel = () => { if (hooks.isCancelled && hooks.isCancelled()) throw cancelledError(); };
   initPdf();
   const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, disableFontFace: true }).promise;
-  let out = '', empty = 0;
+  const texts = new Array(doc.numPages).fill('');
+  const scanned = [];
   for (let p = 1; p <= doc.numPages; p++) {
-    const page = await doc.getPage(p); const tc = await page.getTextContent();
-    let line = '', lastY = null, lastEnd = null, pageText = '';
-    for (const it of tc.items) {
-      if (!('str' in it)) continue;
-      const y = it.transform[5], x = it.transform[4], h = Math.abs(it.transform[3]) || 10;
-      if (lastY !== null && Math.abs(y - lastY) > h * 0.5) { pageText += line.replace(/[ \t]+$/,'') + '\n'; line = ''; lastEnd = null; }
-      else if (lastEnd !== null && x - lastEnd > h * 0.15 && !/^\s/.test(it.str) && !/\s$/.test(line)) line += ' ';
-      line += it.str; lastY = y; lastEnd = x + (it.width || 0);
-      if (it.hasEOL) { pageText += line.replace(/[ \t]+$/,'') + '\n'; line = ''; lastY = null; lastEnd = null; }
-    }
-    pageText += line;
-    if (pageText.replace(/\s/g,'').length < 15) {
-      try { const ocrText = await ocrPage(page); if (ocrText) pageText = ocrText; else empty++; }
-      catch(e) { empty++; }
-    }
-    out += pageText.replace(/\n{3,}/g,'\n\n') + '\n\n';
+    checkCancel();
+    progress('Lendo página ' + p + ' de ' + doc.numPages + '…');
+    const page = await doc.getPage(p);
+    texts[p - 1] = pageTextFrom(await page.getTextContent());
+    if (texts[p - 1].replace(/\s/g,'').length < 15) scanned.push(p);
     page.cleanup();
   }
-  return { text: out.trim(), pages: doc.numPages, emptyPages: empty };
+  let empty = 0, ocrPages = 0, ocrError = '';
+  if (scanned.length) {
+    const allScanned = scanned.length === doc.numPages;
+    const proceed = hooks.confirmOcr ? await hooks.confirmOcr({ pages: doc.numPages, scannedPages: scanned.length, allScanned }) : true;
+    checkCancel();
+    if (!proceed) {
+      const e = new Error('PDF digitalizado sem texto. No NAPS2 gratuito: Importar o PDF, ativar OCR em português, Salvar PDF com outro nome e arrastar a cópia pesquisável para o LexIA. Não envie documento de cliente para site de OCR online.');
+      e.name = 'LexiaScannedPdf';
+      throw e;
+    }
+    for (const p of scanned) {
+      checkCancel();
+      progress('OCR local na página ' + p + ' de ' + doc.numPages + '…');
+      const page = await doc.getPage(p);
+      try {
+        const ocrText = await ocrPage(page);
+        checkCancel();
+        if (ocrText) { texts[p - 1] = ocrText; ocrPages++; } else empty++;
+      } catch(e) {
+        if ((e && e.name === 'LexiaCancelled') || (hooks.isCancelled && hooks.isCancelled())) { page.cleanup(); throw cancelledError(); }
+        if (e && e.name === 'LexiaOcrLoad') {
+          ocrError = e.message;
+          empty += scanned.length - scanned.indexOf(p);
+          page.cleanup();
+          break;
+        }
+        if (!ocrError) ocrError = 'o OCR local falhou ao reconhecer uma página. Detalhe técnico: ' + String(e && e.message ? e.message : e).slice(0, 180);
+        empty++;
+      }
+      page.cleanup();
+    }
+  }
+  const out = texts.map(t => t.replace(/\n{3,}/g,'\n\n')).join('\n\n');
+  return { text: out.trim(), pages: doc.numPages, emptyPages: empty, scannedPages: scanned.length, ocrPages, ocrError };
 }
 async function readDocx(buf){ const r = await mammoth.extractRawText({ arrayBuffer: buf }); return { text: r.value.trim() }; }
 function decodeText(buf){
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
   catch(e){ return new TextDecoder('windows-1252').decode(buf); }
 }
-async function readFile(f){
+async function readFile(f, hooks){
   const ext = (f.name.split('.').pop() || '').toLowerCase();
   const buf = await f.arrayBuffer();
-  if (ext === 'pdf') return await readPdf(buf);
+  if (ext === 'pdf') return await readPdf(buf, hooks);
   if (ext === 'docx') return await readDocx(buf);
   if (ext === 'rtf') return { text: E.rtfToText(new TextDecoder('windows-1252').decode(buf)) };
   if (ext === 'txt' || ext === 'md') return { text: decodeText(buf) };
@@ -1269,17 +1315,55 @@ function errMsg(name, e){
   const raw = String(e && (e.name + ' ' + e.message));
   if (/password/i.test(raw)) return name + ': PDF com senha — remova a senha antes.';
   if (/Invalid PDF|InvalidPDF/i.test(raw)) return name + ': PDF inválido ou corrompido.';
+  if (e && (e.name === 'LexiaCancelled' || e.name === 'LexiaScannedPdf')) return name + ': ' + e.message;
   return name + ': ' + (e && e.message ? e.message : 'não foi possível ler o arquivo.');
 }
 async function addFiles(list){
   const msg = $('#readMsg');
   for (const f of Array.from(list)) {
-    const row = document.createElement('div'); row.className='note'; row.innerHTML = '<span class="spin"></span>Lendo ' + esc(f.name) + '…'; msg.append(row);
+    const token = { cancelled: false };
+    const row = document.createElement('div'); row.className = 'note';
+    const status = document.createElement('span');
+    status.innerHTML = '<span class="spin"></span>Lendo ' + esc(f.name) + '…';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button'; cancelBtn.textContent = 'Cancelar leitura';
+    cancelBtn.onclick = async () => {
+      token.cancelled = true;
+      status.textContent = 'Cancelando a leitura de ' + f.name + '…';
+      cancelBtn.disabled = true;
+      if (ocrWorker) { try { await ocrWorker.terminate(); } catch(e){} ocrWorker = null; }
+    };
+    row.append(status, document.createTextNode(' '), cancelBtn);
+    msg.append(row);
+    const hooks = {
+      isCancelled: () => token.cancelled,
+      onProgress: text => { status.innerHTML = '<span class="spin"></span>' + esc(f.name) + ' — ' + esc(text); },
+      confirmOcr: info => new Promise(resolve => {
+        row.className = 'alert err';
+        status.textContent = f.name + ': ' + (info.allScanned
+          ? 'este PDF é uma imagem digitalizada, sem texto (' + info.pages + ' página(s)).'
+          : info.scannedPages + ' de ' + info.pages + ' página(s) parecem digitalizadas, sem texto.')
+          + ' O LexIA pode fazer OCR local em português, página por página, e isso pode demorar em arquivo grande. Não envie documento de cliente para site de OCR online.';
+        cancelBtn.remove();
+        const goBtn = document.createElement('button');
+        goBtn.type = 'button'; goBtn.textContent = 'Fazer OCR local agora';
+        const napsBtn = document.createElement('button');
+        napsBtn.type = 'button'; napsBtn.textContent = 'Cancelar e usar o NAPS2';
+        const finish = value => { goBtn.remove(); napsBtn.remove(); row.className = 'note'; row.append(cancelBtn); resolve(value); };
+        goBtn.onclick = () => finish(true);
+        napsBtn.onclick = () => finish(false);
+        row.append(document.createTextNode(' '), goBtn, document.createTextNode(' '), napsBtn);
+        goBtn.focus();
+      })
+    };
     try {
-      const r = await readFile(f);
+      const r = await readFile(f, hooks);
+      if (token.cancelled) throw cancelledError();
       let warn = '';
-      if (r.emptyPages && r.emptyPages >= Math.max(1, Math.round((r.pages||1) * 0.5))) warn = 'Parece digitalizado e o OCR local não conseguiu ler: confira a qualidade da digitalização.';
-      else if (r.emptyPages) warn = r.emptyPages + ' página(s) sem texto (possível digitalização).';
+      if (r.ocrError) warn = 'PDF digitalizado sem texto: ' + r.ocrError;
+      else if (r.emptyPages && r.emptyPages >= Math.max(1, Math.round((r.pages||1) * 0.5))) warn = 'Parece digitalizado e o OCR local não reconheceu texto: confira a qualidade da digitalização ou faça OCR no NAPS2 e tente com a cópia pesquisável.';
+      else if (r.emptyPages) warn = r.emptyPages + ' página(s) sem texto (possível digitalização). Confira a qualidade da digitalização.';
+      else if (r.ocrPages) warn = 'Texto obtido por OCR local em ' + r.ocrPages + ' página(s). Confira nomes, CPF, números e datas: OCR pode trocar letras.';
       if (!r.text || r.text.replace(/\s/g,'').length < 5) warn = warn || 'Nenhum texto encontrado neste arquivo.';
       state.files.push({ name: f.name, text: r.text || '', pages: r.pages, warn });
       row.remove();
