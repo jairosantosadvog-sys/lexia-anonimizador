@@ -1,6 +1,6 @@
 {
   "name": "lexia-anonimizador",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "LexIA Anonimizador - anonimizador jurídico que roda no seu computador",
   "main": "main.js",
   "author": "Dr. Jairo Santos",

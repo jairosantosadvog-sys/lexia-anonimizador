@@ -71,6 +71,43 @@
   const digits = s => s.replace(/\D/g, '');
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+  const ACCENT_FLEX = { a:'[aáàâã]', e:'[eéê]', i:'[ií]', o:'[oóôõ]', u:'[uúü]', c:'[cç]' };
+  const flexChar = c => ACCENT_FLEX[c] || esc(c);
+  const flexWord = w => strip(w).toLowerCase().split('').map(flexChar).join('');
+  function flexWordVariant(w) {
+    const base = strip(w).toLowerCase();
+    if (base.length < 5) return flexWord(base);
+    const alts = [flexWord(base)];
+    for (let i = 0; i < base.length; i++) {
+      alts.push(base.slice(0, i).split('').map(flexChar).join('') + '[a-záàâãéêíóôõúç]' + base.slice(i + 1).split('').map(flexChar).join(''));
+      alts.push(base.slice(0, i).split('').map(flexChar).join('') + base.slice(i + 1).split('').map(flexChar).join(''));
+    }
+    return '(?:' + alts.join('|') + ')';
+  }
+  function manualPatterns(t) {
+    const term = String(t).trim();
+    const pats = [];
+    const digs = digits(term);
+    const letters = (term.match(/[A-Za-zÀ-ú]/g) || []).length;
+    if (digs.length >= 5 && letters <= 3) {
+      const ocr = { '0':'[0OQ]', '1':'[1Il|]', '5':'[5S]', '8':'[8B]' };
+      pats.push(digs.split('').map(d => ocr[d] || d).join('[\\s.:;\\/\\-]*'));
+      return pats;
+    }
+    if (/@|&/.test(term) && /\./.test(term)) {
+      const parts = term.split(/[@&]/);
+      if (parts.length === 2) {
+        pats.push(esc(parts[0]).replace(/\\\./g, '[.]') + '\\s*(?:@|&|O|Q)\\s*' + esc(parts[1]).replace(/\\\./g, '[.\\s]'));
+        return pats;
+      }
+    }
+    const ws = term.split(/[^A-Za-zÀ-ú0-9]+/).filter(Boolean);
+    if (ws.length > 1) pats.push(ws.map(flexWord).join('[\\s\\-]+'));
+    for (const w of ws) if (strip(w).length >= 4 && !PARTICLES.has(strip(w).toLowerCase())) pats.push(flexWordVariant(w));
+    if (!pats.length) pats.push(esc(term).replace(/\s+/g, '\\s+'));
+    return pats;
+  }
+
   function validCPF(v) {
     const d = digits(v);
     if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false;
@@ -178,17 +215,32 @@
     ministerio publico
     nova novo velha velho
     sem com por para pelo pela nos nas aos as em no na do da dos das ao ou se que
+    apenas fatica fatico corre correu invocado invocados invocada corte ponto identidade virtual cada integra inteiro integrais
+    presente presentes seguinte seguintes anterior anteriores posterior posteriores mesmo mesma mesmos mesmas outro outra outros outras
+    qualquer quaisquer nenhum nenhuma todo toda todos todas certo certa certos certas determinado determinada
+    alegado alegada alegados alegadas demonstrado demonstrada comprovado comprovada juntado juntada juntados juntadas
+    citado citada mencionados mencionada referido referida constante constantes
   `.split(/\s+/).filter(Boolean);
   EXTRA_STOP.forEach(w => STOP.add(w));
+  'exercer exerce copia ponto tanto alegando alegado cada integra improcedencia apenas escritura fatica fatico invocados peticao pode podem poder ponto identidade tanto cada integra aqui impugnado trata-se comerciais adecisao tempestividade elemento testada ficam controvertem-se impugna cadastro eventual presume-se demais esclarece-se subsidiariamente admite-se cessada naquela comparadas consulta discriminacao territorial liberdade tais doc dam bci'.split(' ').forEach(w => STOP.add(w));
   const LAW_PRE = /(?:\bLei(?:\s+(?:n[ºo°.]*|Federal|Estadual|Complementar))?|\bProjeto\s+de\s+Lei|\bDecreto|\bPortaria|\bResolu[çc][ãa]o)\s+$/i;
   const TITLES = '(?:Sr\\.?|Sra\\.?|Srta\\.?|Dr\\.?|Dra\\.?|Doutor|Doutora|Senhor|Senhora|Prof\\.?|Profa\\.?|Professor|Professora)';
   const NAME_PRE = /(?:comarca|munic[ií]pio|cidade|estado|foro|vara|tribunal|ju[ií]zo|bairro|povoado|distrito|rua|avenida|travessa|fazenda|s[ií]tio|banco|universidade|col[ée]gio|hospital|delegacia)\s+(?:de|da|do|das|dos)?\s*$/i;
 
   /* ---------- detectores simples (regex) ---------- */
   const SIMPLE = [
+    { cat: 'BO', re: /\binqu[ée]rito(?:\s+policial)?\s*(?:n[ºo°.]+)?\s*[:\-]?\s*(\d[\d.\-]{2,}\s*\/\s*\d{4})/gi, grp: 1 },
+    { cat: 'CEP', re: /\bCEP\b\s*[:#]?\s*(\d{2}\.?\d{3}-\d{2,3})(?!\d)/gi, grp: 1 },
+    { cat: 'PROCESSO', re: /\bID\.?\s*[:#]?\s*(\d{8,12})\b/g, grp: 1 },
+    { cat: 'PROCESSO', re: /(?<![\w.])\d{9}(?![\w])/g }, // ID solto do PJe em tabela
+    { cat: 'PROCESSO', re: /(?<![\w.])\d{7}[-:;*>]/g }, // processo quebrado em tabela: primeira metade
+    { cat: 'PROCESSO', re: /(?<![\w.])\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}(?![\w])/g }, // processo quebrado: segunda metade
+    { cat: 'PROCESSO', re: /(?<![\w.])\d{1,2}\.\d{4}\.\d\.\d{2}\.\d{4}(?![\w])/g },
+    { cat: 'PROCESSO', re: /\b(?:DAM|processo\s+administrativo|peti[çc][ãa]o)\s+(?:n[ºo°.]+)\s*(\d[\d.\/\-]{3,}\d)/gi, grp: 1 },
+    { cat: 'MATRICULA', re: /(?<![\w.])\d{2}\.\d{2}\.\d{3}\.\d{4}\.\d{3}(?![\d])/g },
     { cat: 'PROCESSO', re: /\b\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}\b/g },
     { cat: 'CNPJ', re: /\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/g, ok: validCNPJ },
-    { cat: 'CPF', re: /(?<![\d.\-\/])\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?![\d\-\/]|\.\d)/g, ok: validCPF },
+    { cat: 'CPF', re: /(?<![\d.\-\/])\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?![\d\-\/]|\.\d)/g, ok: v => validCPF(v) || /^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(v) },
     { cat: 'EMAIL', re: /[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/g },
     { cat: 'CARTAO', re: /\b(?:\d{4}[ \-]?){3}\d{1,4}\b/g, ok: luhn },
     { cat: 'OAB', re: /\bOAB\b\s*[\/\-–]?\s*(?:(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b)?\s*[:\-–]?\s*(?:(?:(?:sob|com)\s+(?:o\s+)?|inscri[çc][ãa]o\s+|inscrit[oa]\s+|registro\s+)*(?:n[ºo°.]+|n[úu]mero)\s*)?\d{1,3}\.?\d{3}[A-Z]?(?![\d])(?:\s*[\/\-–]\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b)?/gi,
@@ -380,6 +432,21 @@
       }
       if (hit) { out.push({ cat: 'CIDADE', start: hit.s, end: hit.e, value: text.slice(hit.s, hit.e) }); i += hit.n; } else i++;
     }
+    // cidade já reconhecida uma vez some em todas as ocorrências, mesmo sem pista
+    const knownCities = new Set(out.map(c => normKey(c.value.replace(/\s*[\/-]\s*[A-Z]{2}$/, ''))));
+    if (knownCities.size) {
+      const taken = out.map(c => [c.start, c.end]);
+      for (let a = 0; a < toks.length; a++) {
+        for (let n = Math.min(7, toks.length - a); n >= 1; n--) {
+          const key = toks.slice(a, a + n).map(t => t.k).join(' ');
+          if (!knownCities.has(key)) continue;
+          const s2 = toks[a].s, e2 = toks[a + n - 1].e;
+          if (taken.some(([x, y]) => s2 < y && e2 > x)) break;
+          out.push({ cat: 'CIDADE', start: s2, end: e2, value: text.slice(s2, e2) });
+          taken.push([s2, e2]); a += n - 1; break;
+        }
+      }
+    }
     return out;
   }
 
@@ -410,8 +477,10 @@
     const terms = st.always.map(t => ({ t, cat: 'TERMO' })).concat(st.manual.map(t => ({ t, cat: 'TERMO' })));
     terms.sort((a, b) => b.t.length - a.t.length);
     for (const { t } of terms) {
-      const re = new RegExp('(?<![' + UP + LO + '0-9])' + esc(t).replace(/\s+/g, '\\s+') + '(?![' + UP + LO + '0-9])', 'gi');
-      let m; while ((m = re.exec(text))) { if (m[0].length) add('TERMO', m.index, m.index + m[0].length); }
+      for (const pat of manualPatterns(t)) {
+        const re = new RegExp('(?<![' + UP + LO + '0-9])' + pat + '(?![' + UP + LO + '0-9])', 'gi');
+        let m; while ((m = re.exec(text))) { if (m[0].length) add('TERMO', m.index, m.index + m[0].length); }
+      }
     }
 
     for (const d of SIMPLE) {
@@ -614,6 +683,31 @@
   }
   const NUMERIC_CATS = new Set(['CPF', 'CNPJ', 'CEP', 'TELEFONE', 'PROCESSO', 'CARTAO', 'RENAVAM', 'IMEI', 'TITULO', 'PIS']);
 
+  /* ---------- limpeza de OCR antes da detecção ---------- */
+  function limparOCR(t) {
+    const num = v => v.replace(/[Oo]/g, '0').replace(/[lI|]/g, '1');
+    return String(t).normalize('NFC')
+      .replace(/[\u00AD\u200B-\u200D\uFEFF]/g, '')
+      // palavra partida no fim da linha (preserva ênclise: intime-se)
+      .replace(/(\p{Lu}{2,})-[ \t]*\r?\n[ \t]*(?!(?:SE|LHES?|LO|LA|LOS|LAS|ME|NOS)(?!\p{L}))(\p{Lu}+)/gu, '$1$2')
+      .replace(/(\p{Ll})-[ \t]*\r?\n[ \t]*(?!(?:se|lhes?|lo|la|los|las|me|nos)(?!\p{L}))(\p{Ll})/gu, '$1$2')
+      // "l" no meio de palavra em maiúsculas vira "I"
+      .replace(/(?<=\p{Lu})l(?=\p{Lu})/gu, 'I')
+      // CPF com espaços ou letras no lugar de números
+      .replace(/(?<![\p{L}\d])[\dOolI|]{3}[ \t]*\.[ \t]*[\dOolI|]{3}[ \t]*\.[ \t]*[\dOolI|]{3}[ \t]*-[ \t]*[\dOolI|]{2}(?![\p{L}\d])/gu,
+        m => num(m.replace(/[ \t]/g, '')))
+      // "@" lido como "O" ou "Q" antes de provedor conhecido
+      .replace(/([a-z0-9._+\-]{3,})[OQ](?=(?:gmail|hotmail|outlook|yahoo)\.com)/g, '$1@')
+      // CEP e número de processo com espaço ou quebra após o hífen
+      .replace(/(\b\d{2}\.?\d{3})[ \t]*-[ \t\r\n]+(?=\d{3}(?!\d))/g, '$1-')
+      .replace(/(\b\d{7})[ \t]*-[ \t\r\n]+(?=\d{2}\.\d{4}\.)/g, '$1-')
+      // e-mail com espaços
+      .replace(/[\w.+-]+[ \t]*@[ \t]*[\w-]+(?:[ \t]*\.[ \t]*(?:com|net|org|gov|jus|adv|edu|br)\b)+/gi,
+        m => m.replace(/[ \t]/g, ''))
+      // número do endereço (exige ao menos um dígito)
+      .replace(/(\bn[º°]\.?[ \t]*)((?=[OolI]*\d)[\dOolI]+)(?![\p{L}\d])/gu, (m, p, n) => p + num(n));
+  }
+
   /**
    * sources: [{name, text}]
    * st: {groups, always[], never[], manual[]}
@@ -621,6 +715,7 @@
    */
   function anonymize(sources, st0) {
     const st = sanitizeSettings(st0);
+    sources = sources.map(src => Object.assign({}, src, { text: limparOCR(src.text) }));
     const neverSet = new Set(st.never.map(nk2));
     const isNever = f => f.cat !== 'TERMO' && neverSet.has(nk2(f.value));
     const on = f => groupOn(st, f.cat);
@@ -772,6 +867,9 @@
         scan('PROCESSO', /\bn[ºo°.]+\s*\d{5,}\b/gi, 'identificador administrativo ainda visível',
           (v, i) => ctx(i, /\b(?:guia|emitid[ao]|ocorrência|DAM)\b/i, 60));
         scan('PROCESSO', /\bID\s*[:#]?\s*[0-9OIlSB]{8,12}\b/gi, 'ID do PJe ainda visível');
+        scan('PROCESSO', /(?<![\w.])\d{9}(?![\w])/g, 'ID solto do PJe ainda visível');
+        scan('PROCESSO', /(?<![\w.])\d{7}[-:;*>]/g, 'pedaço de número de processo ainda visível');
+        scan('PROCESSO', /(?<![\w.])\d{1,2}\.\d{4}\.\d\.\d{2}\.\d{4}(?![\w])/g, 'pedaço de número de processo ainda visível');
       }
       if (groupOn(st, 'BO')) scan('BO', /\b(?:BO|TCO|inquérito(?:\s+policial)?)\b[^0-9]{0,18}[0-9OIlSB]{4,}\s*[\/-]\s*[0-9OIlSB]{4}\b/gi, 'BO/TCO/inquérito ainda visível');
       if (groupOn(st, 'OAB')) scan('OAB', /\b(?:OAB|OhB|OAHB)\b\s*[\/\-–]?\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)?\s*(?:n[ºo°.]+\s*)?\d{1,3}\s*[.:;]?\s*\d{3}\b/gi, 'OAB ainda visível ou deformada por OCR');
@@ -806,12 +904,15 @@
         if (core.length > 2) seqs.push([normKey(core[0]), normKey(core[core.length - 1])]);
         const last = normKey(core[core.length - 1]);
         if (info.cat === 'PESSOA' && last.length >= 5) seqs.push([last]);
+        const first = normKey(core[0]);
+        if (info.cat === 'PESSOA' && first.length >= 5) seqs.push([first]);
         for (const seq of seqs) {
           for (let i = 0; i + seq.length <= toks.length; i++) {
             let okSeq = true;
             for (let n = 0; n < seq.length; n++) {
               const tk = toks[i + n].k, want = seq[n];
-              if (!(tk === want || (want.length >= 5 && edit1(tk, want)))) { okSeq = false; break; }
+              if (STOP.has(tk) || STOP.has(want)) { okSeq = false; break; }
+              if (!(tk === want || (want.length >= 5 && (tk[0] === want[0] || tk.slice(1) === want.slice(1)) && edit1(tk, want)))) { okSeq = false; break; }
             }
             if (okSeq) add(info.cat, visible.slice(toks[i].s, toks[i + seq.length - 1].e), toks[i].s,
               'nome já ocultado em outro ponto, visível aqui em outra forma');

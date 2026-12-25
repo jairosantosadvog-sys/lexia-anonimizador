@@ -43,22 +43,54 @@ function sinaliza(texto, trecho, nome) {
   else { falhas++; console.log('FALHOU:', nome, '=>', JSON.stringify(l)); }
 }
 sinaliza('Contato: joao.exemplo&gmail.com para retorno.', 'joao.exemplo&gmail.com', 'escudo: e-mail com &');
-sinaliza('Contato: joao.exemploOgmail.com para retorno.', 'joao.exemploOgmail.com', 'escudo: e-mail com O no lugar do @');
+naoContem('Contato: joao.exemploOgmail.com para retorno.', 'joao.exemploOgmail.com', 'e-mail com O oculto direto');
 sinaliza('O autor, CPF 529.982.247:25, compareceu.', '529.982.247:25', 'escudo: CPF com dois-pontos');
-sinaliza('Escritório | Rua Exemplo, Cidade, CEP: 45.560-00.\nTexto do meio.\nEscritório | Rua Exemplo, Cidade, CEP: 45.560-00.', '45.560-00', 'escudo: CEP parcial em rodapé repetido');
-sinaliza('Autos nº 0001203:93.2026.5.06.0001 em tramitação.', '0001203:93.2026.5.06.0001', 'escudo: processo com dois-pontos');
-sinaliza('Decisão (ID 583222261) juntada aos autos.', '583222261', 'escudo: ID do PJe');
+naoContem('Escritório | Rua Exemplo, Cidade, CEP: 45.560-00.\nTexto do meio.\nEscritório | Rua Exemplo, Cidade, CEP: 45.560-00.', '45.560-00', 'CEP parcial oculto direto');
+naoContem('Autos nº 0001203:93.2026.5.06.0001 em tramitação.', '0001203', 'processo com dois-pontos oculto');
+naoContem('Decisão (ID 583222261) juntada aos autos.', '583222261', 'ID do PJe oculto direto');
 sinaliza('Assina o advogado, OhB/BA nº 78.559.', '78.559', 'escudo: OAB deformada');
 sinaliza('WhatsApp (73) 99999:1234 para contato.', '99999:1234', 'escudo: telefone com dois-pontos');
 sinaliza('A autora Maria Clara Souza ajuizou a ação. No índice consta sousa, maria clara.', 'sousa', 'escudo: sobrenome conhecido visível com uma letra trocada');
 
-sinaliza('Agravo nº 8009394* >\n11.2022.8.05.0000 em tramitação.', '8009394', 'escudo: processo quebrado em linhas');
-sinaliza('Guia DAM nº 571419 emitida e ocorrência nº 00674318/2026 registrada.', '571419', 'escudo: DAM visível');
-sinaliza('Inscrição 01.01.700.0911.001 do imóvel.', '01.01.700.0911.001', 'escudo: inscrição imobiliária visível');
+naoContem('Agravo nº 8009394* >\n11.2022.8.05.0000 em tramitação.', '8009394', 'processo quebrado oculto');
+naoContem('Guia DAM nº 571419 emitida e ocorrência nº 00674318/2026 registrada.', '571419', 'DAM oculto direto');
+naoContem('Inscrição 01.01.700.0911.001 do imóvel.', '01.01.700.0911.001', 'inscrição oculta direto');
 sinaliza('Notas de compra do material\nlinha da tabela deformada pelo OCR\n3400,00', '3400,00', 'escudo: valor sem R$ visível');
 const limpo = vazamentos('A parte autora pede a procedência do pedido, com base nos documentos juntados e na prova testemunhal produzida em audiência.');
 if (!limpo.length) console.log('ok: escudo sem falso alerta em texto limpo');
 else { falhas++; console.log('FALHOU: escudo com falso alerta =>', JSON.stringify(limpo)); }
+
+// v1.6.1: Ocultar manual esconde todas as variações
+function naoContemManual(texto, manual, trecho, nome) {
+  const r = E.anonymize([{ name: 't', text: texto }], { manual });
+  const out = r.docs[0].segments.map(x => x.t).join('');
+  if (out.toLowerCase().includes(trecho.toLowerCase())) { falhas++; console.log('FALHOU:', nome, '=>', out); }
+  else console.log('ok:', nome);
+}
+naoContemManual('A corré Lorena Silva vendeu. Depois lorena assinou e tórena consta na tabela.', ['Lorena Silva'], 'lorena', 'v1.6.1 nome minúsculo oculto');
+naoContemManual('A corré Lorena Silva vendeu. Depois lorena assinou e tórena consta na tabela.', ['Lorena Silva'], 'tórena', 'v1.6.1 nome deformado oculto');
+naoContemManual('A corré Lorena Silva vendeu. Depois lorena assinou e tórena consta na tabela.', ['Lorena Silva'], 'Silva', 'v1.6.1 sobrenome oculto');
+naoContemManual('Inquérito policial nº 67352/2025 e depois 67352 / 2025 na tabela.', ['67352/2025'], '67352', 'v1.6.1 número quebrado oculto');
+naoContemManual('Contato joao.exemplo@gmail.com e joao.exemplo&gmail.com no rodapé.', ['joao.exemplo@gmail.com'], 'gmail.com', 'v1.6.1 e-mail deformado oculto');
+naoContemManual('Guia DAM nº 571419 emitida.', ['571419'], '571419', 'v1.6.1 DAM oculto');
+const r161 = E.anonymize([{ name: 't', text: 'A corré Lorena Silva vendeu o imóvel. Na tabela consta tórena.' }], {});
+if ((r161.leaks || []).some(x => /rena/i.test(x.value))) console.log('ok: v1.6.1 escudo aponta primeiro nome deformado');
+else { falhas++; console.log('FALHOU: v1.6.1 escudo primeiro nome =>', JSON.stringify(r161.leaks)); }
+
+// mescla Claude: detectores diretos e limpeza de OCR
+naoContem('Inquérito policial nº 67352/2025 juntado.', '67352/2025', 'mescla: inquérito direto');
+naoContem('Decisão (ID 583222261) juntada.', '583222261', 'mescla: ID direto');
+naoContem('Guia DAM nº 571419 emitida.', '571419', 'mescla: DAM direto');
+naoContem('Inscrição 01.01.700.0911.001 do imóvel.', '01.01.700.0911.001', 'mescla: inscrição direta');
+naoContem('Escritório, CEP: 45.560-00.', '45.560-00', 'mescla: CEP parcial direto');
+naoContem('Contato joao.exemploOgmail.com para retorno.', 'joao.exemploOgmail.com', 'mescla: e-mail @ como O limpo e oculto');
+
+// correcoes pos-teste real
+naoContem('documentos da inicial (ID\n581960593) juntados', '581960593', 'ID solto em tabela oculto');
+naoContem('Comarca de Ubatã — Bahia. Delegacia Territorial de Ubatã. Município de Ubatã.', 'Ubatã', 'cidade conhecida oculta em todas');
+
+naoContem('processo nº 8000970- texto no meio 92.2021.8.05.0265 fim', '8000970', 'processo quebrado primeira metade');
+naoContem('processo nº 8000970- texto no meio 92.2021.8.05.0265 fim', '92.2021.8.05.0265', 'processo quebrado segunda metade');
 
 console.log(falhas ? `\n${falhas} teste(s) falharam` : '\nTodos os testes passaram');
 process.exit(falhas ? 1 : 0);

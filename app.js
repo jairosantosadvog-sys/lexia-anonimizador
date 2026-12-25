@@ -346,7 +346,7 @@ async function run(){
   state.result = r; state.srcNames = src.map(s => s.name); state.selTag = null;
   if (state.view !== 'all' && state.view >= r.docs.length) state.view = 'all';
   render(r); saveKey(r, src); saveToFolder();
-  $('#copyBtn').disabled = $('#dlTxt').disabled = false;
+  $('#copyBtn').disabled = $('#dlTxt').disabled = leakList().length > 0;
   let m = Object.keys(r.map).length + ' dado(s) distinto(s) ocultado(s) em ' + Math.max(1, Math.round(performance.now() - t0)) + ' ms. Revise o texto.';
   if (state.copied) { m = 'Atenção: a numeração dos marcadores pode ter mudado. Copie o texto novamente antes de enviá-lo à IA.'; state.copied = false; }
   toast(m, state.copied ? 3000 : 6000);
@@ -382,12 +382,12 @@ $('#docSel').onchange = e => { state.view = e.target.value === 'all' ? 'all' : +
 function residualList(){ return state.result ? (state.result.residual || []).filter(x => !state.ignored.has(E.normKey(x.word))) : []; }
 function leakList(){ return state.result ? (state.result.leaks || []).filter(x => !state.leakIgnored.has(x.cat + '|' + E.normKey(x.value))) : []; }
 function renderResidual(r){
-  const box = $('#residual'); const list = residualList(); const leaks = leakList(); box.innerHTML = '';
+  const box = $('#residual'); const list = residualList(); const leaks = leakList(); box.innerHTML = ''; $('#copyBtn').disabled = $('#dlTxt').disabled = leaks.length > 0;
   if (!list.length && !leaks.length) { box.className = 'resbox ok'; box.textContent = '✓ Escudo contra vazamento: nenhum possível vazamento encontrado e nenhuma palavra com cara de nome ficou visível. Mesmo assim, leia o texto inteiro antes de enviar.'; return; }
   box.className = 'resbox warn';
   if (leaks.length) {
     const lh = document.createElement('div');
-    lh.innerHTML = '<b>🛡 ' + leaks.length + ' possível(is) vazamento(s) encontrado(s) na segunda varredura.</b> Confira cada trecho: "Ocultar" esconde; "Manter" só se tiver certeza de que não é dado pessoal.';
+    lh.innerHTML = '<b>🛡 ' + leaks.length + ' possível(is) vazamento(s):</b> ' + [...new Set(leaks.map(x => x.label))].join(', ') + '. "Ocultar" esconde todas as variações; "Manter" só se tiver certeza de que não é dado pessoal. Copiar fica bloqueado até limpar.';
     box.append(lh);
     const lwrap = document.createElement('div'); lwrap.className = 'chips';
     leaks.forEach(x => {
@@ -418,11 +418,12 @@ function renderResidual(r){
 }
 function confirmResidual(){
   const l = residualList(), leaks = leakList();
-  if (!l.length && !leaks.length) return true;
-  const parts = [];
-  if (leaks.length) parts.push(leaks.length + ' possível(is) vazamento(s) não revisado(s) (ex.: ' + leaks.slice(0, 4).map(x => x.value).join(', ') + ')');
-  if (l.length) parts.push(l.length + ' palavra(s) com cara de nome visível(is) (ex.: ' + l.slice(0, 4).map(x => x.word).join(', ') + ')');
-  return confirm('Ainda há ' + parts.join(' e ') + '. Copiar/baixar mesmo assim, assumindo o risco?\n\nCancelar = voltar e revisar.');
+  if (leaks.length) {
+    alert('Cópia bloqueada: ainda há ' + leaks.length + ' possível(is) vazamento(s) (' + leaks.slice(0, 4).map(x => x.value).join(', ') + ').\n\nClique em Ocultar nos itens reais, ou em Manter só se tiver certeza de que não é dado pessoal.');
+    return false;
+  }
+  if (!l.length) return true;
+  return confirm('Ainda há ' + l.length + ' palavra(s) com cara de nome visível(is) (ex.: ' + l.slice(0, 4).map(x => x.word).join(', ') + '). Copiar/baixar mesmo assim, assumindo o risco?\n\nCancelar = voltar e revisar.');
 }
 function fullText(view){
   const r = state.result; if (!r) return '';

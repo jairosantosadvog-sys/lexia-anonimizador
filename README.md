@@ -23,6 +23,7 @@ Nunca envie a chave de restauração à IA nem a compartilhe: ela liga cada marc
 
 ## Histórico
 
+- **1.6.1 (24/12/2026):** painel mais enxuto — Ocultar esconde todas as variações do dado (minúsculas, acento, erro de OCR, número quebrado), menos falso positivo de palavra comum e cópia bloqueada enquanto sobrar vazamento real.
 - **1.6.0 (23/12/2026):** escudo contra vazamento — segunda varredura após anonimizar, painel de possíveis vazamentos com Ocultar/Manter e trava de saída ao copiar/baixar sem revisar.
 - **1.5.0 (23/12/2026):** diagnóstico de PDF digitalizado sem texto, aviso antes do OCR, progresso por página, cancelamento da leitura e orientação para OCR local ou NAPS2.
 - **1.4.1:** OCR local em português para PDF digitalizado.
