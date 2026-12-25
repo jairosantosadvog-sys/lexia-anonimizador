@@ -20,8 +20,8 @@ jobs:
       - name: Publicar release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.6.1
-          name: LexIA Anonimizador v1.6.1 para Windows
+          tag_name: v1.6.2
+          name: LexIA Anonimizador v1.6.2 para Windows
           body: |
             Programa que anonimiza documentos jurídicos no seu computador, antes de usar uma IA. Nada é enviado para a internet.
 
