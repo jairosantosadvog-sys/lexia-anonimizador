@@ -229,6 +229,12 @@
 
   /* ---------- detectores simples (regex) ---------- */
   const SIMPLE = [
+    { cat: 'PROCESSO', re: /n[úu]mero\s+do\s+documento\s*:\s*(\d{15,})/gi, grp: 1 },
+    { cat: 'CPF', re: /(?<![\d])\d{3}\.\*{3}\.\*{3}-\d{2}(?![\d])/g },
+    { cat: 'OAB', re: /\bOAB\s*[:\/\-]?\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\s*\d{4,6}\b/gi },
+    { cat: 'OAB', re: /\bOAB\s*[\/\-]\s*(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\s+\d{1,3}\s+\d{3}\b/gi },
+    { cat: 'PROCESSO', re: /(?<![\w.])\d{5}\s*\n\s*\d{4}(?![\w])/g },
+    { cat: 'TELEFONE', re: /(?<![\d])\d{2}-\d{4}-\d{4}(?![\d])/g },
     { cat: 'BO', re: /\binqu[ée]rito(?:\s+policial)?\s*(?:n[ºo°.]+)?\s*[:\-]?\s*(\d[\d.\-]{2,}\s*\/\s*\d{4})/gi, grp: 1 },
     { cat: 'CEP', re: /\bCEP\b\s*[:#]?\s*(\d{2}\.?\d{3}-\d{2,3})(?!\d)/gi, grp: 1 },
     { cat: 'PROCESSO', re: /\bID\.?\s*[:#]?\s*(\d{8,12})\b/g, grp: 1 },

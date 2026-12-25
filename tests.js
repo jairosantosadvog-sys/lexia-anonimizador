@@ -92,5 +92,12 @@ naoContem('Comarca de Ubatã — Bahia. Delegacia Territorial de Ubatã. Municí
 naoContem('processo nº 8000970- texto no meio 92.2021.8.05.0265 fim', '8000970', 'processo quebrado primeira metade');
 naoContem('processo nº 8000970- texto no meio 92.2021.8.05.0265 fim', '92.2021.8.05.0265', 'processo quebrado segunda metade');
 
+naoContem('Advogado (OAB:BA12345) assinou.', 'BA12345', 'OAB colada oculta');
+naoContem('Nomeado - OAB/BA 12 345 como defensor.', '12 345', 'OAB com espaço oculta');
+naoContem('documento foi gerado pelo usuário 123.***.***-00 hoje.', '123.***.***-00', 'CPF parcial oculto');
+naoContem('Número do documento: 26110411455576300000123456789 fim.', '26110411455576300000123456789', 'número do documento oculto');
+naoContem('58857\n8584\n01/01/2026 11:45 Ofício', '58857', 'ID quebrado em tabela oculto');
+naoContem('CEP 45.560-000, 73-3245-1363, contato.', '73-3245-1363', 'telefone do juízo oculto');
+
 console.log(falhas ? `\n${falhas} teste(s) falharam` : '\nTodos os testes passaram');
 process.exit(falhas ? 1 : 0);
